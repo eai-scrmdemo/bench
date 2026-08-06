@@ -27,7 +27,8 @@ MANAGED_CONFIG_KEY = "frappe_cloud"
 MANAGED_ENV_VAR = "FRAPPE_CLOUD"
 SKIP_ENV_VAR = "BENCH_SKIP_PROD_GUARD"
 
-# command -> what goes out of sync when it's run by hand
+# command -> what goes out of sync when it's run by hand. Aliases don't need an
+# entry; _resolve_alias maps them onto whichever name is listed here.
 GUARDED_COMMANDS = {
 	# -- site state: tracked on the Site record --------------------------------
 	"new-site": (
@@ -141,9 +142,35 @@ def is_managed_bench(bench_config=None) -> bool:
 	return bool(bench_config.get(MANAGED_CONFIG_KEY))
 
 
+def _resolve_alias(command: str):
+	"""Return the name this table knows `command` by, if it's an alias.
+
+	bench registers some commands under several names -- `get`/`get-app`,
+	`remove`/`rm`/`remove-app` -- via MultiCommandGroup, which files one command
+	object under each. An exact lookup would miss the aliases and wave through
+	the very app changes the table is meant to catch, so resolve by identity
+	rather than listing the aliases here and hoping the list stays current.
+	"""
+	from bench.commands import bench_command
+
+	registered = bench_command.commands.get(command)
+	if registered is None:
+		return None
+
+	for name, other in bench_command.commands.items():
+		if other is registered and name in GUARDED_COMMANDS:
+			return name
+
+	return None
+
+
 def get_guard_reason(command: str):
 	"""Return what goes out of sync if `command` is run on a managed bench."""
-	return GUARDED_COMMANDS.get(command)
+	if command in GUARDED_COMMANDS:
+		return GUARDED_COMMANDS[command]
+
+	canonical = _resolve_alias(command)
+	return GUARDED_COMMANDS[canonical] if canonical else None
 
 
 def confirm_if_managed(command: str, bench_config=None) -> None:
